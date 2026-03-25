@@ -63,6 +63,10 @@
           </svg>
           Start Camera
         </button>
+        <button id="toggle-translation-button"
+                class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg flex items-center justify-center transition-all duration-300 transform hover:scale-105">
+          Start Translation
+        </button>
         <div class="flex items-center">
           <input id="show-landmarks-checkbox" type="checkbox" checked
                  class="w-4 h-4 text-blue-600 bg-gray-200 border-gray-300 rounded focus:ring-blue-500 focus:ring-2">
@@ -109,6 +113,7 @@
   const loader = document.getElementById('loader');
   const statusMessage = document.getElementById('status-message');
   const toggleCameraButton = document.getElementById('toggle-camera-button');
+  const toggleTranslationButton = document.getElementById('toggle-translation-button');
   const showLandmarksCheckbox = document.getElementById('show-landmarks-checkbox');
   const translationOutput = document.getElementById('translation-output');
 
@@ -118,6 +123,12 @@
   let ws = null;
   let lastPredictedWord = '';
   let speechEnabled = true;
+  let translationEnabled = false;
+  let lastSentAt = 0;
+
+  const SEND_INTERVAL_MS = 100;
+  const JPEG_QUALITY = 0.6;
+  const MAX_BUFFERED_WS_BYTES = 200000;
 
   async function startCamera() {
     statusMessage.innerText = 'Please allow camera access.';
@@ -132,7 +143,11 @@
 
     ws = new WebSocket(`ws://${window.location.host}/ws`);
 
-    ws.onopen = () => console.log('WebSocket connected.');
+    ws.onopen = () => {
+      console.log('WebSocket connected.');
+      translationEnabled = false;
+      updateTranslationButton();
+    };
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
       if (data.word && data.word !== lastPredictedWord) {
@@ -149,7 +164,11 @@
       }
     };
     ws.onerror = (err) => console.error('WebSocket error:', err);
-    ws.onclose = () => console.log('WebSocket closed.');
+    ws.onclose = () => {
+      console.log('WebSocket closed.');
+      translationEnabled = false;
+      updateTranslationButton();
+    };
 
     holistic = new window.Holistic({ locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/holistic/${file}` });
     holistic.setOptions({ modelComplexity: 2, refineFaceLandmarks: true });
@@ -166,12 +185,26 @@
   function stopCamera() {
     if (camera) camera.stop();
     if (ws && ws.readyState === WebSocket.OPEN) ws.close();
+    translationEnabled = false;
+    updateTranslationButton();
     isCameraActive = false;
     updateToggleButton();
     messageOverlay.style.display = 'flex';
     loader.style.display = 'none';
     statusMessage.innerText = 'Camera is off. Click "Start Camera" to begin.';
     canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+  }
+
+  function updateTranslationButton() {
+    if (translationEnabled) {
+      toggleTranslationButton.innerText = 'Stop Translation';
+      toggleTranslationButton.className =
+        'bg-amber-600 hover:bg-amber-700 text-white font-bold py-2 px-6 rounded-lg flex items-center justify-center transition-all duration-300 transform hover:scale-105';
+    } else {
+      toggleTranslationButton.innerText = 'Start Translation';
+      toggleTranslationButton.className =
+        'bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-6 rounded-lg flex items-center justify-center transition-all duration-300 transform hover:scale-105';
+    }
   }
 
   function updateToggleButton() {
@@ -220,12 +253,33 @@
     canvasCtx.restore();
 
     if (ws && ws.readyState === WebSocket.OPEN) {
-      const frame = canvasElement.toDataURL('image/jpeg');
+      const now = performance.now();
+      if (now - lastSentAt < SEND_INTERVAL_MS) return;
+      if (ws.bufferedAmount > MAX_BUFFERED_WS_BYTES) return;
+
+      const frame = canvasElement.toDataURL('image/jpeg', JPEG_QUALITY);
       ws.send(frame);
+      lastSentAt = now;
     }
   }
 
   toggleCameraButton.addEventListener('click', () => isCameraActive ? stopCamera() : startCamera());
+  toggleTranslationButton.addEventListener('click', () => {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+
+    if (!translationEnabled) {
+      ws.send('RESET');
+      ws.send('START');
+      translationOutput.innerText = 'Listening...';
+      translationEnabled = true;
+    } else {
+      ws.send('STOP');
+      translationEnabled = false;
+      translationOutput.innerText = 'Translation paused.';
+    }
+
+    updateTranslationButton();
+  });
   showLandmarksCheckbox.addEventListener('change', () => showLandmarks = showLandmarksCheckbox.checked);
   
   // Toggle speech functionality
@@ -241,6 +295,7 @@
 
   // Initialize speech button appearance
   updateSpeechButton();
+  updateTranslationButton();
 
   document.addEventListener('keydown', (e) => {
     if (!ws || ws.readyState !== WebSocket.OPEN) return;
@@ -248,10 +303,17 @@
     if (e.key === 's') {
       ws.send('RESET');
       ws.send('START');
+      translationEnabled = true;
       translationOutput.innerText = '';
+      updateTranslationButton();
     } else if (e.key === 'r') {
       ws.send('RESET');
       translationOutput.innerText = '';
+    } else if (e.key === 'x') {
+      ws.send('STOP');
+      translationEnabled = false;
+      translationOutput.innerText = 'Translation paused.';
+      updateTranslationButton();
     }
   });
 

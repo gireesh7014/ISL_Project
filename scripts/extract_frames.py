@@ -13,7 +13,7 @@ def main(input_dir, output_dir, max_frames=None):
     video_files = []
     for root, dirs, files in os.walk(input_dir):
         for file in files:
-            if file.endswith(('.mp4', '.mov', '.MOV')):
+            if file.lower().endswith((".mp4", ".mov")):
                 video_files.append(os.path.join(root, file))
 
     print(f"Found {len(video_files)} videos.")

@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 from tqdm import tqdm
 from src.landmarks.landmark_extractor import MediaPipeHolisticExtractor
+import re
 
 import argparse
 
@@ -29,10 +30,8 @@ for sign_folder in tqdm(os.listdir(crops_dir)):
     if not os.path.isdir(folder_path):
         continue
 
-    if '_' in sign_folder and sign_folder[-3] == '_' and sign_folder[-2:].isdigit():
-        label = sign_folder[:-3].lower()
-    else:
-        label = sign_folder.lower()
+    # Accept both class_01 and class01 naming styles.
+    label = re.sub(r"[_-]?\d+$", "", sign_folder).lower()
 
     frame_files = sorted(os.listdir(folder_path))
 

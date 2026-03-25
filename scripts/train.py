@@ -101,6 +101,7 @@ if __name__ == "__main__":
         if val_acc > best_val_acc:
             best_val_acc = val_acc
             torch.save(model.state_dict(), "models/best_web_model_2.pth")
+            torch.save(model.state_dict(), "models/best_web_model.pth")
             print(f"Saved new best model at Val Acc: {val_acc:.2f}%")
 
         history["epoch"].append(epoch)
